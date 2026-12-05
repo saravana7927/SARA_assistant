@@ -23,10 +23,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +54,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             AssistantTheme {
                 val messages by viewModel.messages.collectAsState()
+                val isMuted by viewModel.isMuted.collectAsState()
                 val requestContactsPermission by viewModel.requestContactsPermission.collectAsState()
                 val permissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
@@ -68,6 +71,8 @@ class MainActivity : ComponentActivity() {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     AssistantScreen(
                         messages = messages,
+                        isMuted = isMuted,
+                        onToggleVoice = { enabled -> viewModel.setMuted(!enabled) },
                         onSend = viewModel::sendMessage,
                         modifier = Modifier
                             .fillMaxSize()
@@ -77,11 +82,18 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.stopSpeech()
+    }
 }
 
 @Composable
 fun AssistantScreen(
     messages: List<ChatMessage>,
+    isMuted: Boolean,
+    onToggleVoice: (Boolean) -> Unit,
     onSend: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -104,6 +116,33 @@ fun AssistantScreen(
     Column(
         modifier = modifier.imePadding()
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Assistant",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = if (isMuted) "Muted" else "Voice",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Switch(
+                    checked = !isMuted,
+                    onCheckedChange = onToggleVoice
+                )
+            }
+        }
+        HorizontalDivider()
+
         LazyColumn(
             state = listState,
             modifier = Modifier
