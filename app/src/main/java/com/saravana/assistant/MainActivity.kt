@@ -1,9 +1,12 @@
 package com.saravana.assistant
 
+import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,7 +42,9 @@ import androidx.compose.ui.unit.dp
 import com.saravana.assistant.ui.theme.AssistantTheme
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: AssistantViewModel by viewModels()
+    private val viewModel: AssistantViewModel by viewModels {
+        AssistantViewModel.factory(applicationContext)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +52,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             AssistantTheme {
                 val messages by viewModel.messages.collectAsState()
+                val requestContactsPermission by viewModel.requestContactsPermission.collectAsState()
+                val permissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    viewModel.onContactsPermissionResult(granted)
+                }
+
+                LaunchedEffect(requestContactsPermission) {
+                    if (requestContactsPermission) {
+                        permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    }
+                }
+
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     AssistantScreen(
                         messages = messages,

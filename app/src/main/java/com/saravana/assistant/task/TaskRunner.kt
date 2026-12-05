@@ -2,6 +2,7 @@ package com.saravana.assistant.task
 
 import com.saravana.assistant.tools.Candidate
 import com.saravana.assistant.tools.FindContactTool
+import com.saravana.assistant.tools.PlaceCallTool
 import com.saravana.assistant.tools.ToolResult
 
 sealed class TaskState {
@@ -9,13 +10,17 @@ sealed class TaskState {
     data class WaitingForAnswer(
         val goal: String,
         val candidates: List<Candidate>,
-        val question: String
+        val question: String,
+        val contactId: Long? = null,
+        val contactName: String? = null
     ) : TaskState()
 }
 
 class TaskRunner(
     private val findContactTool: FindContactTool,
-    private val answerResolver: AnswerResolver = AnswerResolver()
+    private val placeCallTool: PlaceCallTool,
+    private val answerResolver: AnswerResolver = AnswerResolver(),
+    private val ensureContactsPermission: (suspend () -> Boolean)? = null
 ) {
     var state: TaskState = TaskState.Idle
         private set
@@ -42,11 +47,17 @@ class TaskRunner(
             return listOf("I don't understand that yet.")
         }
 
+        val hasPermission = ensureContactsPermission?.invoke() ?: true
+        if (!hasPermission) {
+            return listOf("Contacts permission is required to look up contacts. Please allow Contacts permission and try again.")
+        }
+
         return when (val result = findContactTool.run(mapOf("query" to query))) {
             is ToolResult.Ok -> {
-                val id = result.data["id"]
-                val name = result.data["name"]
-                listOf("Would call $name ($id)")
+                val contactId = result.data["id"] as? Long
+                    ?: return listOf("I can't find $query. Who should I call?")
+                val contactName = result.data["name"] as? String ?: query
+                placeCallForContact(contactId, contactName)
             }
             is ToolResult.Ambiguous -> {
                 state = TaskState.WaitingForAnswer(
@@ -62,15 +73,25 @@ class TaskRunner(
         }
     }
 
-    private fun handleWaitingForAnswer(
+    private suspend fun handleWaitingForAnswer(
         reply: String,
         current: TaskState.WaitingForAnswer
     ): List<String> {
         return when (val resolution = answerResolver.resolve(reply, current.candidates)) {
             is Resolution.Chosen -> {
-                state = TaskState.Idle
                 val candidate = resolution.candidate
-                listOf("Would call ${candidate.label} (${candidate.id})")
+                if (current.goal == "call_number" && current.contactId != null) {
+                    placeCallForContact(
+                        contactId = current.contactId,
+                        contactName = current.contactName ?: "contact",
+                        numberId = candidate.id
+                    )
+                } else {
+                    placeCallForContact(
+                        contactId = candidate.id,
+                        contactName = candidate.label
+                    )
+                }
             }
             is Resolution.Cancelled -> {
                 state = TaskState.Idle
@@ -78,6 +99,40 @@ class TaskRunner(
             }
             is Resolution.Unclear -> {
                 listOf(current.question)
+            }
+        }
+    }
+
+    private suspend fun placeCallForContact(
+        contactId: Long,
+        contactName: String,
+        numberId: Long? = null
+    ): List<String> {
+        val args = if (numberId != null) {
+            mapOf("contactId" to contactId, "numberId" to numberId)
+        } else {
+            mapOf("contactId" to contactId)
+        }
+
+        return when (val result = placeCallTool.run(args)) {
+            is ToolResult.Ok -> {
+                state = TaskState.Idle
+                val number = result.data["number"]
+                listOf("Opening dialer for $contactName ($number).")
+            }
+            is ToolResult.Ambiguous -> {
+                state = TaskState.WaitingForAnswer(
+                    goal = "call_number",
+                    candidates = result.candidates,
+                    question = result.question,
+                    contactId = contactId,
+                    contactName = contactName
+                )
+                listOf(result.question)
+            }
+            is ToolResult.NotFound -> {
+                state = TaskState.Idle
+                listOf("No phone number found for $contactName.")
             }
         }
     }

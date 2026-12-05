@@ -2,20 +2,38 @@ package com.saravana.assistant.contacts
 
 data class Contact(
     val id: Long,
-    val name: String
+    val name: String,
+    val phoneNumbers: List<PhoneNumber> = emptyList()
 )
 
 class FakeContactRepository(
     private val contacts: List<Contact> = DEFAULT_CONTACTS,
-    private val aliases: Map<String, List<Long>> = DEFAULT_ALIASES
+    aliases: Map<String, List<Long>> = DEFAULT_ALIASES,
+    private val aliasStore: AliasStore = InMemoryAliasStore(aliases)
 ) : ContactRepository {
 
     companion object {
         val DEFAULT_CONTACTS = listOf(
-            Contact(1L, "Arun (Brother)"),
-            Contact(2L, "Karthik Anna"),
-            Contact(3L, "John"),
-            Contact(4L, "John Doe")
+            Contact(
+                id = 1L,
+                name = "Arun (Brother)",
+                phoneNumbers = listOf(PhoneNumber(101L, "+91 98765 43210", "Mobile"))
+            ),
+            Contact(
+                id = 2L,
+                name = "Karthik Anna",
+                phoneNumbers = listOf(PhoneNumber(102L, "+91 98765 11111", "Mobile"))
+            ),
+            Contact(
+                id = 3L,
+                name = "John",
+                phoneNumbers = listOf(PhoneNumber(103L, "+1 555 0101", "Mobile"))
+            ),
+            Contact(
+                id = 4L,
+                name = "John Doe",
+                phoneNumbers = listOf(PhoneNumber(104L, "+1 555 0102", "Work"))
+            )
         )
 
         val DEFAULT_ALIASES = mapOf(
@@ -27,28 +45,25 @@ class FakeContactRepository(
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
 
-        val lowerQuery = trimmed.lowercase()
-        val aliasIds = aliases[lowerQuery].orEmpty()
+        val aliasIds = aliasStore.getContactIds(trimmed).toSet()
 
         val matches = mutableListOf<ContactMatch>()
         for (contact in contacts) {
-            val lowerName = contact.name.lowercase()
-            val isAlias = contact.id in aliasIds
-
-            val score = when {
-                isAlias -> 1.0
-                lowerName == lowerQuery -> 1.0
-                lowerName.split(" ", "(", ")", "-", "_").any { it.equals(lowerQuery, ignoreCase = true) } -> 0.7
-                lowerName.startsWith(lowerQuery) -> 0.7
-                lowerName.contains(lowerQuery) -> 0.4
-                else -> 0.0
-            }
+            val aliasScore = if (contact.id in aliasIds) 1.0 else 0.0
+            val nameScore = scoreDisplayName(contact.name, trimmed)
+            val score = maxOf(aliasScore, nameScore)
 
             if (score > 0.0) {
                 matches.add(ContactMatch(contact.id, contact.name, score))
             }
         }
 
-        return matches.sortedByDescending { it.score }
+        return matches.sortedWith(
+            compareByDescending<ContactMatch> { it.score }.thenBy { it.name.lowercase() }
+        )
+    }
+
+    override fun getPhoneNumbers(contactId: Long): List<PhoneNumber> {
+        return contacts.firstOrNull { it.id == contactId }?.phoneNumbers.orEmpty()
     }
 }
