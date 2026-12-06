@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +19,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
@@ -33,7 +36,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +43,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,11 +54,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.saravana.assistant.ui.theme.AssistantTheme
+import com.saravana.assistant.ui.theme.SaraTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AssistantViewModel by viewModels {
@@ -100,6 +106,8 @@ class MainActivity : ComponentActivity() {
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0)
                 ) { innerPadding ->
                     AssistantScreen(
@@ -140,6 +148,7 @@ fun AssistantScreen(
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    val spacing = SaraTheme.spacing
 
     LaunchedEffect(messages.size, imeBottom) {
         if (messages.isNotEmpty()) {
@@ -159,7 +168,7 @@ fun AssistantScreen(
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp
+            contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             Column(
                 modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars)
@@ -167,17 +176,25 @@ fun AssistantScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = spacing.screen, vertical = spacing.md),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "Assistant",
-                        style = MaterialTheme.typography.titleLarge
+                    Image(
+                        painter = painterResource(
+                            id = if (SaraTheme.isDark) {
+                                R.drawable.sara_logo_dark
+                            } else {
+                                R.drawable.sara_logo_light
+                            }
+                        ),
+                        contentDescription = "SARA",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.height(28.dp)
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
                     ) {
                         Text(
                             text = if (isMuted) "Muted" else "Voice",
@@ -185,16 +202,23 @@ fun AssistantScreen(
                             color = if (isMuted) {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             } else {
-                                MaterialTheme.colorScheme.primary
+                                MaterialTheme.colorScheme.onSurface
                             }
                         )
                         Switch(
                             checked = !isMuted,
-                            onCheckedChange = onToggleVoice
+                            onCheckedChange = onToggleVoice,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                uncheckedBorderColor = MaterialTheme.colorScheme.outline
+                            )
                         )
                     }
                 }
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
 
@@ -203,16 +227,23 @@ fun AssistantScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 32.dp),
+                    .padding(horizontal = spacing.xl),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(
+                        painter = painterResource(id = R.drawable.sara_symbol),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(64.dp)
+                    )
+                    Spacer(modifier = Modifier.height(spacing.screen))
                     Text(
                         text = "Ready to help",
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onBackground
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(spacing.sm))
                     Text(
                         text = "Tap Mic or type a command like \"call brother\"",
                         style = MaterialTheme.typography.bodyMedium,
@@ -227,14 +258,14 @@ fun AssistantScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(horizontal = spacing.screen, vertical = spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.md)
             ) {
                 items(messages) { message ->
                     val bubbleShape = if (message.isUser) {
-                        RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
+                        RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)
                     } else {
-                        RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp)
+                        RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -244,12 +275,12 @@ fun AssistantScreen(
                             color = if (message.isUser) {
                                 MaterialTheme.colorScheme.primary
                             } else {
-                                MaterialTheme.colorScheme.surfaceVariant
+                                MaterialTheme.colorScheme.surface
                             },
                             contentColor = if (message.isUser) {
                                 MaterialTheme.colorScheme.onPrimary
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                MaterialTheme.colorScheme.onSurface
                             },
                             shape = bubbleShape,
                             modifier = Modifier.widthIn(max = 290.dp)
@@ -257,7 +288,7 @@ fun AssistantScreen(
                             Text(
                                 text = message.text,
                                 style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                modifier = Modifier.padding(horizontal = spacing.screen, vertical = spacing.md)
                             )
                         }
                     }
@@ -267,20 +298,20 @@ fun AssistantScreen(
 
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 3.dp
+            contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
             ) {
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = spacing.screen, vertical = spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm)
                 ) {
                     OutlinedTextField(
                         value = if (isListening) partialText else input,
@@ -290,41 +321,49 @@ fun AssistantScreen(
                             Text(if (isListening) "Listening..." else "Type a command...")
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(24.dp),
+                        shape = MaterialTheme.shapes.small,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.surfaceVariant
                         ),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { if (!isListening) submit() }),
                         modifier = Modifier.weight(1f)
                     )
-                    if (isListening) {
-                        Button(
-                            onClick = onMicClick,
-                            shape = RoundedCornerShape(24.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError
-                            ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-                        ) {
-                            Text("Stop")
-                        }
-                    } else {
-                        FilledTonalButton(
-                            onClick = onMicClick,
-                            shape = RoundedCornerShape(24.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-                        ) {
-                            Text("Mic")
-                        }
+                    Button(
+                        onClick = onMicClick,
+                        shape = MaterialTheme.shapes.large,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isListening) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            contentColor = if (isListening) {
+                                MaterialTheme.colorScheme.onSecondary
+                            } else {
+                                MaterialTheme.colorScheme.onPrimary
+                            }
+                        ),
+                        contentPadding = PaddingValues(horizontal = spacing.screen, vertical = spacing.md),
+                        modifier = Modifier.heightIn(min = spacing.buttonHeight)
+                    ) {
+                        Text(if (isListening) "Stop" else "Mic")
                     }
                     Button(
                         onClick = submit,
                         enabled = !isListening && input.isNotBlank(),
-                        shape = RoundedCornerShape(24.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                        shape = MaterialTheme.shapes.large,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        contentPadding = PaddingValues(horizontal = spacing.screen, vertical = spacing.md),
+                        modifier = Modifier.heightIn(min = spacing.buttonHeight)
                     ) {
                         Text("Send")
                     }

@@ -11,3 +11,6 @@
 - Contact names and aliases are passed as biasing strings (API 33+).
 - Never auto-pick on a close-but-uncertain match: ask "Did you say X?"
 - TaskRunner stays the single brain; voice is only input/output.
+
+## UI
+- All UI follows BRAND.md. Colours come only from the theme (ui/theme). No hard-coded colours or Color(0x...) outside Color.kt.

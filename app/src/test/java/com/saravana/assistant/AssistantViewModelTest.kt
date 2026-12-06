@@ -197,4 +197,50 @@ class AssistantViewModelTest {
             vm.messages.value.map { it.text }
         )
     }
+
+    @Test
+    fun `mic auto-reopens after TTS finishes a voice-initiated question and not on Idle or typed input`() {
+        val speechOut = FakeSpeechOutput()
+        val speechIn = FakeSpeechInput()
+        val vm = createViewModel(speechOutput = speechOut, speechInput = speechIn)
+
+        // Voice-initiated ambiguous query -> WaitingForAnswer
+        vm.onMicClick()
+        assertEquals(1, speechIn.startCount)
+        speechIn.emitFinal("call brother")
+        assertFalse(vm.isListening.value)
+
+        // Mic stays closed until TTS finishes speaking the question
+        speechOut.completeLastUtterance()
+        assertTrue(vm.isListening.value)
+        assertEquals(2, speechIn.startCount)
+
+        // Voice-initiated answer -> Idle (dialer opens) -> mic must NOT reopen
+        speechIn.emitFinal("2")
+        assertFalse(vm.isListening.value)
+        speechOut.completeLastUtterance()
+        assertFalse(vm.isListening.value)
+        assertEquals(2, speechIn.startCount)
+
+        // Typed ambiguous query -> mic must NOT auto-reopen
+        vm.sendMessage("call brother")
+        speechOut.completeLastUtterance()
+        assertFalse(vm.isListening.value)
+        assertEquals(2, speechIn.startCount)
+    }
+
+    @Test
+    fun `stopping speech cancels pending mic auto-reopen`() {
+        val speechOut = FakeSpeechOutput()
+        val speechIn = FakeSpeechInput()
+        val vm = createViewModel(speechOutput = speechOut, speechInput = speechIn)
+
+        vm.onMicClick()
+        speechIn.emitFinal("call brother")
+        vm.stopSpeech()
+
+        speechOut.completeLastUtterance()
+        assertFalse(vm.isListening.value)
+        assertEquals(1, speechIn.startCount)
+    }
 }

@@ -1,5 +1,9 @@
 package com.saravana.assistant.task
 
+import com.saravana.assistant.llm.FakeLlmClient
+import com.saravana.assistant.llm.LlmClient
+import com.saravana.assistant.llm.LlmDecision
+import com.saravana.assistant.tools.AskUserTool
 import com.saravana.assistant.tools.Candidate
 import com.saravana.assistant.tools.FindContactTool
 import com.saravana.assistant.tools.PlaceCallTool
@@ -20,14 +24,18 @@ class TaskRunner(
     private val findContactTool: FindContactTool,
     private val placeCallTool: PlaceCallTool,
     private val answerResolver: AnswerResolver = AnswerResolver(),
-    private val ensureContactsPermission: (suspend () -> Boolean)? = null
+    private val ensureContactsPermission: (suspend () -> Boolean)? = null,
+    private val askUserTool: AskUserTool = AskUserTool(),
+    private val llmClient: LlmClient = FakeLlmClient()
 ) {
     var state: TaskState = TaskState.Idle
         private set
 
-    companion object {
-        private val CALL_COMMAND_REGEX = Regex("^call\\s+(.+)$", RegexOption.IGNORE_CASE)
-    }
+    private val availableTools = listOf(
+        findContactTool.name,
+        placeCallTool.name,
+        askUserTool.name
+    )
 
     suspend fun handle(input: String): List<String> {
         val trimmed = input.trim()
@@ -39,10 +47,30 @@ class TaskRunner(
     }
 
     private suspend fun handleIdle(input: String): List<String> {
-        val match = CALL_COMMAND_REGEX.matchEntire(input)
-            ?: return listOf("I don't understand that yet.")
+        if (input.isEmpty()) {
+            return listOf("I don't understand that yet.")
+        }
 
-        val query = match.groupValues[1].trim()
+        val decision = llmClient.decide(input, availableTools)
+        return executeDecision(decision)
+    }
+
+    private suspend fun executeDecision(decision: LlmDecision): List<String> {
+        return when (decision) {
+            is LlmDecision.Reply -> {
+                listOf(decision.text.trim().ifEmpty { "I don't understand that yet." })
+            }
+            is LlmDecision.ToolCall -> when (decision.toolName) {
+                findContactTool.name -> handleFindContact(decision.args)
+                placeCallTool.name -> handleDirectPlaceCall(decision.args)
+                askUserTool.name -> handleAskUser(decision.args)
+                else -> listOf("I don't understand that yet.")
+            }
+        }
+    }
+
+    private suspend fun handleFindContact(args: Map<String, Any?>): List<String> {
+        val query = ((args["query"] ?: args["name"]) as? String)?.trim().orEmpty()
         if (query.isEmpty()) {
             return listOf("I don't understand that yet.")
         }
@@ -73,10 +101,82 @@ class TaskRunner(
         }
     }
 
+    private suspend fun handleDirectPlaceCall(args: Map<String, Any?>): List<String> {
+        val hasPermission = ensureContactsPermission?.invoke() ?: true
+        if (!hasPermission) {
+            return listOf("Contacts permission is required to look up contacts. Please allow Contacts permission and try again.")
+        }
+
+        val contactId = (args["contactId"] ?: args["id"]) as? Long
+        val numberId = args["numberId"] as? Long
+        val result = placeCallTool.run(args)
+        return when (result) {
+            is ToolResult.Ok -> {
+                state = TaskState.Idle
+                val number = result.data["number"]
+                listOf("Opening dialer ($number).")
+            }
+            is ToolResult.Ambiguous -> {
+                state = TaskState.WaitingForAnswer(
+                    goal = "call_number",
+                    candidates = result.candidates,
+                    question = result.question,
+                    contactId = contactId,
+                    contactName = args["contactName"] as? String
+                )
+                listOf(result.question)
+            }
+            is ToolResult.NotFound -> {
+                state = TaskState.Idle
+                if (contactId == null || (args.containsKey("numberId") && numberId == null)) {
+                    listOf("I need a resolved contact before placing a call. Who should I call?")
+                } else {
+                    listOf("No phone number found for that contact.")
+                }
+            }
+        }
+    }
+
+    private suspend fun handleAskUser(args: Map<String, Any?>): List<String> {
+        return when (val result = askUserTool.run(args)) {
+            is ToolResult.Ok -> {
+                val question = result.data["question"] as? String
+                    ?: return listOf("I don't understand that yet.")
+                @Suppress("UNCHECKED_CAST")
+                val candidates = (result.data["candidates"] as? List<Candidate>).orEmpty()
+                state = TaskState.WaitingForAnswer(
+                    goal = "ask_user",
+                    candidates = candidates,
+                    question = question
+                )
+                listOf(question)
+            }
+            is ToolResult.Ambiguous,
+            is ToolResult.NotFound -> listOf("I don't understand that yet.")
+        }
+    }
+
     private suspend fun handleWaitingForAnswer(
         reply: String,
         current: TaskState.WaitingForAnswer
     ): List<String> {
+        if (current.goal == "ask_user" && current.candidates.isEmpty()) {
+            if (answerResolver.resolve(reply, emptyList()) is Resolution.Cancelled) {
+                state = TaskState.Idle
+                return listOf("Okay, cancelled.")
+            }
+            if (reply.isEmpty()) {
+                return listOf(current.question)
+            }
+            state = TaskState.Idle
+            val nextDecision = llmClient.decide(reply, availableTools)
+            return if (nextDecision is LlmDecision.ToolCall) {
+                executeDecision(nextDecision)
+            } else {
+                handleFindContact(mapOf("query" to reply))
+            }
+        }
+
         return when (val resolution = answerResolver.resolve(reply, current.candidates)) {
             is Resolution.Chosen -> {
                 val candidate = resolution.candidate
@@ -105,9 +205,10 @@ class TaskRunner(
                 listOf("Okay, cancelled.")
             }
             is Resolution.Unclear -> {
-                if (CALL_COMMAND_REGEX.matches(reply)) {
+                val newDecision = llmClient.decide(reply, availableTools)
+                if (newDecision is LlmDecision.ToolCall && newDecision.toolName == findContactTool.name) {
                     state = TaskState.Idle
-                    handleIdle(reply)
+                    executeDecision(newDecision)
                 } else {
                     listOf(current.question)
                 }

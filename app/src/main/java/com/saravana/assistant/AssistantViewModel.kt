@@ -12,6 +12,7 @@ import com.saravana.assistant.contacts.ContactRepository
 import com.saravana.assistant.contacts.FakeContactRepository
 import com.saravana.assistant.contacts.SharedPreferencesAliasStore
 import com.saravana.assistant.task.TaskRunner
+import com.saravana.assistant.task.TaskState
 import com.saravana.assistant.tools.AndroidDialer
 import com.saravana.assistant.tools.Dialer
 import com.saravana.assistant.tools.FindContactTool
@@ -77,6 +78,7 @@ class AssistantViewModel(
     val requestAudioPermission: StateFlow<Boolean> = _requestAudioPermission.asStateFlow()
 
     private var pendingPermissionDeferred: CompletableDeferred<Boolean>? = null
+    private var lastInputWasVoice: Boolean = false
     private val handleMutex = Mutex()
 
     private val taskRunner = TaskRunner(
@@ -96,6 +98,7 @@ class AssistantViewModel(
                 _partialText.value = ""
                 val trimmed = text.trim()
                 if (trimmed.isNotEmpty()) {
+                    lastInputWasVoice = true
                     submitUserInput(trimmed)
                 }
             }
@@ -132,6 +135,7 @@ class AssistantViewModel(
             _isListening.value = false
             _partialText.value = ""
         }
+        lastInputWasVoice = false
         submitUserInput(trimmed)
     }
 
@@ -147,8 +151,17 @@ class AssistantViewModel(
                 val assistantMessages = replies.map { ChatMessage(isUser = false, text = it) }
                 _messages.update { it + assistantMessages }
                 if (!_isMuted.value) {
-                    replies.forEach { reply ->
-                        speechOutput.speak(reply)
+                    val shouldAutoReopenMic = lastInputWasVoice &&
+                        taskRunner.state is TaskState.WaitingForAnswer &&
+                        hasAudioPermission()
+                    replies.forEachIndexed { index, reply ->
+                        val isLast = index == replies.lastIndex
+                        val onDone: (() -> Unit)? = if (isLast && shouldAutoReopenMic) {
+                            { startListeningInternal() }
+                        } else {
+                            null
+                        }
+                        speechOutput.speak(reply, onDone = onDone)
                     }
                 }
             }
@@ -171,6 +184,7 @@ class AssistantViewModel(
     }
 
     private fun startListeningInternal() {
+        if (_isListening.value) return
         speechOutput.stop()
         _partialText.value = ""
         _isListening.value = true
