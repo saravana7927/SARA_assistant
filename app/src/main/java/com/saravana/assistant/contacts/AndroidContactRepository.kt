@@ -3,6 +3,9 @@ package com.saravana.assistant.contacts
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 
@@ -12,6 +15,30 @@ class AndroidContactRepository(
 ) : ContactRepository {
 
     private val appContext = context.applicationContext
+
+    @Volatile
+    private var cachedDisplayNames: List<String>? = null
+
+    @Volatile
+    private var contactsDirty: Boolean = true
+
+    private val contactsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            contactsDirty = true
+        }
+    }
+
+    init {
+        try {
+            appContext.contentResolver.registerContentObserver(
+                ContactsContract.Contacts.CONTENT_URI,
+                true,
+                contactsObserver
+            )
+        } catch (_: Throwable) {
+            // Ignore observer registration failures in restricted environments.
+        }
+    }
 
     override fun search(query: String): List<ContactMatch> {
         val trimmed = query.trim()
@@ -110,6 +137,48 @@ class AndroidContactRepository(
         }
 
         return numbers
+    }
+
+    override fun getBiasingStrings(maxStrings: Int): List<String> {
+        val displayNames = if (!hasReadContactsPermission()) {
+            emptyList()
+        } else if (!contactsDirty && cachedDisplayNames != null) {
+            cachedDisplayNames.orEmpty()
+        } else {
+            queryAllDisplayNames().also {
+                cachedDisplayNames = it
+                contactsDirty = false
+            }
+        }
+        return buildBiasingStrings(
+            displayNames = displayNames,
+            aliases = aliasStore.getAll().keys,
+            maxCount = maxStrings
+        )
+    }
+
+    private fun queryAllDisplayNames(): List<String> {
+        val names = mutableListOf<String>()
+        val projection = arrayOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
+        val selection = "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} IS NOT NULL"
+
+        appContext.contentResolver.query(
+            ContactsContract.Contacts.CONTENT_URI,
+            projection,
+            selection,
+            null,
+            null
+        )?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
+            if (nameIndex < 0) return emptyList()
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(nameIndex)?.trim().orEmpty()
+                if (name.isNotEmpty()) {
+                    names.add(name)
+                }
+            }
+        }
+        return names
     }
 
     private fun hasReadContactsPermission(): Boolean {

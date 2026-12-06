@@ -152,4 +152,78 @@ class TaskRunnerTest {
         assertEquals(listOf("I don't understand that yet."), messages)
         assertEquals(TaskState.Idle, runner.state)
     }
+
+    @Test
+    fun `new call command while waiting switches to new person instead of repeating old candidates`() = runBlocking {
+        assertEquals(
+            listOf("Which one: Arun (Brother) or Karthik Anna?"),
+            runner.handle("call brother")
+        )
+        assertTrue(runner.state is TaskState.WaitingForAnswer)
+
+        val newCallMessages = runner.handle("call zzz")
+        assertEquals(listOf("I can't find zzz. Who should I call?"), newCallMessages)
+        assertEquals(TaskState.Idle, runner.state)
+    }
+
+    @Test
+    fun `spoken select first while waiting picks first candidate`() = runBlocking {
+        assertEquals(
+            listOf("Which one: Arun (Brother) or Karthik Anna?"),
+            runner.handle("call brother")
+        )
+        assertTrue(runner.state is TaskState.WaitingForAnswer)
+
+        val doneMessages = runner.handle("select first")
+        assertEquals(listOf("Opening dialer for Arun (Brother) (+91 98765 43210)."), doneMessages)
+        assertEquals(listOf("+91 98765 43210"), dialer.dialedNumbers)
+        assertEquals(TaskState.Idle, runner.state)
+    }
+
+    @Test
+    fun `low-confidence phonetic match asks Did you say and dials on yes or cancels on no`() = runBlocking {
+        val contacts = listOf(
+            Contact(
+                id = 1L,
+                name = "Arun",
+                phoneNumbers = listOf(PhoneNumber(101L, "+91 98765 43210", "Mobile"))
+            )
+        )
+        val repo = FakeContactRepository(contacts = contacts, aliases = emptyMap())
+        val phoneticRunner = TaskRunner(FindContactTool(repo), PlaceCallTool(repo, dialer))
+
+        val askMessages = phoneticRunner.handle("call Varun")
+        assertEquals(listOf("Did you say Arun?"), askMessages)
+        assertTrue(phoneticRunner.state is TaskState.WaitingForAnswer)
+        assertTrue(dialer.dialedNumbers.isEmpty())
+
+        val noMessages = phoneticRunner.handle("no")
+        assertEquals(listOf("Okay, cancelled."), noMessages)
+        assertTrue(dialer.dialedNumbers.isEmpty())
+        assertEquals(TaskState.Idle, phoneticRunner.state)
+
+        assertEquals(listOf("Did you say Arun?"), phoneticRunner.handle("call Varun"))
+        val yesMessages = phoneticRunner.handle("yes")
+        assertEquals(listOf("Opening dialer for Arun (+91 98765 43210)."), yesMessages)
+        assertEquals(listOf("+91 98765 43210"), dialer.dialedNumbers)
+        assertEquals(TaskState.Idle, phoneticRunner.state)
+    }
+
+    @Test
+    fun `uncertain phonetic answer while waiting asks Did you say before dialing`() = runBlocking {
+        assertEquals(
+            listOf("Which one: Arun (Brother) or Karthik Anna?"),
+            runner.handle("call brother")
+        )
+
+        val confirmMessages = runner.handle("car thick")
+        assertEquals(listOf("Did you say Karthik Anna?"), confirmMessages)
+        assertTrue(runner.state is TaskState.WaitingForAnswer)
+        assertTrue(dialer.dialedNumbers.isEmpty())
+
+        val doneMessages = runner.handle("yes")
+        assertEquals(listOf("Opening dialer for Karthik Anna (+91 98765 11111)."), doneMessages)
+        assertEquals(listOf("+91 98765 11111"), dialer.dialedNumbers)
+        assertEquals(TaskState.Idle, runner.state)
+    }
 }

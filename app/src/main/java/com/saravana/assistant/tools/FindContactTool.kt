@@ -30,12 +30,20 @@ class FindContactTool(
             }
             plausibleMatches.size == 1 -> {
                 val match = plausibleMatches.first()
-                ToolResult.Ok(
-                    mapOf(
-                        "id" to match.id,
-                        "name" to match.name
+                if (match.score >= MIN_CONFIDENT_SCORE) {
+                    ToolResult.Ok(
+                        mapOf(
+                            "id" to match.id,
+                            "name" to match.name
+                        )
                     )
-                )
+                } else {
+                    val candidate = Candidate(id = match.id, label = match.name)
+                    ToolResult.Ambiguous(
+                        candidates = listOf(candidate),
+                        question = formatQuestion(listOf(candidate))
+                    )
+                }
             }
             else -> {
                 val candidates = plausibleMatches.map { Candidate(id = it.id, label = it.name) }
@@ -48,12 +56,18 @@ class FindContactTool(
     private fun formatQuestion(candidates: List<Candidate>): String {
         return when (candidates.size) {
             0 -> "Which contact did you mean?"
-            1 -> "Did you mean ${candidates[0].label}?"
+            1 -> "Did you say ${candidates[0].label}?"
             2 -> "Which one: ${candidates[0].label} or ${candidates[1].label}?"
             else -> {
                 val prefix = candidates.dropLast(1).joinToString(", ") { it.label }
                 "Which one: $prefix or ${candidates.last().label}?"
             }
         }
+    }
+
+    companion object {
+        // Exact (1.0), alias (1.0), prefix (0.85), word-start (0.75) are confident;
+        // substring-contains (0.60) and phonetic/fuzzy (0.50..0.54) require confirmation.
+        private const val MIN_CONFIDENT_SCORE = 0.75
     }
 }

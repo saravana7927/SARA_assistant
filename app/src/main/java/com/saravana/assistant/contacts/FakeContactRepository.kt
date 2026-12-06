@@ -66,4 +66,12 @@ class FakeContactRepository(
     override fun getPhoneNumbers(contactId: Long): List<PhoneNumber> {
         return contacts.firstOrNull { it.id == contactId }?.phoneNumbers.orEmpty()
     }
+
+    override fun getBiasingStrings(maxStrings: Int): List<String> {
+        return buildBiasingStrings(
+            displayNames = contacts.map { it.name },
+            aliases = aliasStore.getAll().keys,
+            maxCount = maxStrings
+        )
+    }
 }

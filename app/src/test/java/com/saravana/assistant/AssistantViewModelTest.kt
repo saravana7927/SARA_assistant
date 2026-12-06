@@ -3,6 +3,7 @@ package com.saravana.assistant
 import androidx.lifecycle.ViewModelStore
 import com.saravana.assistant.contacts.FakeContactRepository
 import com.saravana.assistant.tools.Dialer
+import com.saravana.assistant.voice.FakeSpeechInput
 import com.saravana.assistant.voice.FakeSpeechOutput
 import com.saravana.assistant.voice.InMemoryVoiceSettingsStore
 import kotlinx.coroutines.CoroutineScope
@@ -16,14 +17,18 @@ class AssistantViewModelTest {
 
     private fun createViewModel(
         speechOutput: FakeSpeechOutput = FakeSpeechOutput(),
-        voiceSettingsStore: InMemoryVoiceSettingsStore = InMemoryVoiceSettingsStore()
+        speechInput: FakeSpeechInput = FakeSpeechInput(),
+        voiceSettingsStore: InMemoryVoiceSettingsStore = InMemoryVoiceSettingsStore(),
+        hasAudioPermission: () -> Boolean = { true }
     ): AssistantViewModel {
         return AssistantViewModel(
             contactRepository = FakeContactRepository(),
             dialer = Dialer { },
             speechOutput = speechOutput,
+            speechInput = speechInput,
             voiceSettingsStore = voiceSettingsStore,
             hasContactsPermission = { true },
+            hasAudioPermission = hasAudioPermission,
             ioDispatcher = Dispatchers.Unconfined,
             customScope = CoroutineScope(Dispatchers.Unconfined)
         )
@@ -100,14 +105,96 @@ class AssistantViewModelTest {
     }
 
     @Test
-    fun `onCleared shuts down speech output`() {
-        val speech = FakeSpeechOutput()
-        val vm = createViewModel(speechOutput = speech)
+    fun `voice partial text updates live and final text reaches TaskRunner`() {
+        val speechOut = FakeSpeechOutput()
+        val speechIn = FakeSpeechInput()
+        val vm = createViewModel(speechOutput = speechOut, speechInput = speechIn)
+
+        vm.onMicClick()
+        assertTrue(vm.isListening.value)
+        assertEquals(1, speechIn.startCount)
+        assertEquals(1, speechOut.stopCount)
+
+        speechIn.emitPartial("call bro")
+        assertEquals("call bro", vm.partialText.value)
+
+        // Tap mic again to stop
+        vm.onMicClick()
+        assertEquals(1, speechIn.stopCount)
+
+        speechIn.emitFinal("call brother")
+        assertFalse(vm.isListening.value)
+        assertEquals("", vm.partialText.value)
+        assertEquals(
+            listOf("call brother", "Which one: Arun (Brother) or Karthik Anna?"),
+            vm.messages.value.map { it.text }
+        )
+        assertEquals(
+            listOf("Which one: Arun (Brother) or Karthik Anna?"),
+            speechOut.spokenMessages
+        )
+    }
+
+    @Test
+    fun `denied audio permission shows clear message and text input keeps working`() {
+        val speechOut = FakeSpeechOutput()
+        val speechIn = FakeSpeechInput()
+        val vm = createViewModel(
+            speechOutput = speechOut,
+            speechInput = speechIn,
+            hasAudioPermission = { false }
+        )
+
+        vm.onMicClick()
+        assertTrue(vm.requestAudioPermission.value)
+        assertEquals(0, speechIn.startCount)
+
+        vm.onAudioPermissionResult(false)
+        assertFalse(vm.requestAudioPermission.value)
+        assertFalse(vm.isListening.value)
+        assertEquals(0, speechIn.startCount)
+        assertTrue(vm.messages.value.single().text.contains("Microphone permission"))
+
+        vm.sendMessage("hello")
+        assertEquals(
+            listOf(
+                "Microphone permission is required for voice input. You can still type your message below.",
+                "hello",
+                "I don't understand that yet."
+            ),
+            vm.messages.value.map { it.text }
+        )
+    }
+
+    @Test
+    fun `onCleared shuts down speech output and speech input`() {
+        val speechOut = FakeSpeechOutput()
+        val speechIn = FakeSpeechInput()
+        val vm = createViewModel(speechOutput = speechOut, speechInput = speechIn)
         val store = ViewModelStore()
         store.put("assistant", vm)
 
-        assertEquals(0, speech.shutdownCount)
+        assertEquals(0, speechOut.shutdownCount)
+        assertEquals(0, speechIn.shutdownCount)
         store.clear()
-        assertEquals(1, speech.shutdownCount)
+        assertEquals(1, speechOut.shutdownCount)
+        assertEquals(1, speechIn.shutdownCount)
+    }
+
+    @Test
+    fun `speech status message is shown without stopping listening`() {
+        val speechOut = FakeSpeechOutput()
+        val speechIn = FakeSpeechInput()
+        val vm = createViewModel(speechOutput = speechOut, speechInput = speechIn)
+
+        vm.onMicClick()
+        assertTrue(vm.isListening.value)
+
+        speechIn.emitStatus("Offline speech pack not installed")
+        assertTrue(vm.isListening.value)
+        assertEquals(
+            listOf("Offline speech pack not installed"),
+            vm.messages.value.map { it.text }
+        )
     }
 }

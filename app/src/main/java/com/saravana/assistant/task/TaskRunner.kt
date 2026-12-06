@@ -93,12 +93,24 @@ class TaskRunner(
                     )
                 }
             }
+            is Resolution.Confirm -> {
+                state = current.copy(
+                    candidates = listOf(resolution.candidate),
+                    question = resolution.question
+                )
+                listOf(resolution.question)
+            }
             is Resolution.Cancelled -> {
                 state = TaskState.Idle
                 listOf("Okay, cancelled.")
             }
             is Resolution.Unclear -> {
-                listOf(current.question)
+                if (CALL_COMMAND_REGEX.matches(reply)) {
+                    state = TaskState.Idle
+                    handleIdle(reply)
+                } else {
+                    listOf(current.question)
+                }
             }
         }
     }
